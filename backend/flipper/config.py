@@ -95,6 +95,8 @@ class DealConfig:
     min_margin_pct: float = 35
     min_margin_eur_resale: float = 50
     min_margin_pct_resale: float = 40
+    maybe_margin_eur_repair: float = 15
+    maybe_margin_eur_resale: float = 25
     logistics_eur: float = 5
     notify_only_verdicts: list[str] = field(default_factory=lambda: ["TAKE"])
     market_factor: float = 0.88
@@ -223,6 +225,8 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
             min_margin_pct=dl.get("min_margin_pct", 35),
             min_margin_eur_resale=dl.get("min_margin_eur_resale", 50),
             min_margin_pct_resale=dl.get("min_margin_pct_resale", 40),
+            maybe_margin_eur_repair=dl.get("maybe_margin_eur_repair", 15),
+            maybe_margin_eur_resale=dl.get("maybe_margin_eur_resale", 25),
             logistics_eur=dl.get("logistics_eur", 5),
             notify_only_verdicts=dl.get("notify_only_verdicts", ["TAKE"]),
             market_factor=dl.get("market_factor", 0.88),

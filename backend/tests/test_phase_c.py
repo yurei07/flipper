@@ -46,8 +46,9 @@ def test_csv_export_shape():
     from flipper.config import load_config
 
     cfg = load_config()
-    client = TestClient(make_app())
-    # make_app подключает рабочий файл БД — вносим тестовую строку и убираем её
+    cfg.db.url = "sqlite:///:memory:"
+    init_db(cfg.db.url)
+    client = TestClient(make_app(config=cfg))
     with get_session() as s:
         s.add(Listing(ad_id=987654321, title="item 987654321", price_cents=10000, status=STATUS_ACTIVE, description="opis"))
         s.add(Analysis(
@@ -55,15 +56,9 @@ def test_csv_export_shape():
             verdict="TAKE", confidence=0.8,
         ))
         s.commit()
-    try:
-        r = client.get("/api/v1/export.csv", headers={"Authorization": f"Bearer {cfg.api.api_key}"})
-        assert r.status_code == 200
-        assert "text/csv" in r.headers["content-type"]
-        lines = [ln for ln in r.text.splitlines() if ln]
-        assert lines[0].startswith("дата,id,название")
-        assert any("item 987654321" in ln and "TAKE" in ln for ln in lines[1:])
-    finally:
-        with get_session() as s:
-            s.query(Analysis).filter_by(listing_id=987654321).delete()
-            s.query(Listing).filter_by(ad_id=987654321).delete()
-            s.commit()
+    r = client.get("/api/v1/export.csv", headers={"Authorization": f"Bearer {cfg.api.api_key}"})
+    assert r.status_code == 200
+    assert "text/csv" in r.headers["content-type"]
+    lines = [ln for ln in r.text.splitlines() if ln]
+    assert lines[0].startswith("дата,id,название")
+    assert any("item 987654321" in ln and "TAKE" in ln for ln in lines[1:])

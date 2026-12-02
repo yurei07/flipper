@@ -46,24 +46,12 @@ def _latest_analysis(listing_id: int) -> Analysis | None:
         )
 
 
-def _recompute(a: Analysis, price_eur: float, deal: DealConfig) -> tuple:
+def _recompute(a: Analysis, price_eur: float, deal: DealConfig) -> tuple[float, float, str]:
     """Маржа/вердикт от НОВОЙ цены — та же логика, что pipeline.recompute_verdict."""
-    market = a.market_working_eur or 0.0
-    if a.flip_type == "resale":
-        cost = deal.logistics_eur
-        maybe_eur = 25.0
-    else:
-        cost = a.parts_cost_eur or 0.0
-        maybe_eur = 15.0
-    margin = market - price_eur - cost
-    pct = margin / price_eur * 100 if price_eur > 0 else 0.0
-    if margin >= deal.min_margin_eur and pct >= deal.min_margin_pct:
-        verdict = "TAKE"
-    elif margin >= maybe_eur:
-        verdict = "MAYBE"
-    else:
-        verdict = "SKIP"
-    return margin, pct, verdict
+    from flipper.app.pipeline import verdict_for_price
+
+    margin, pct, verdict = verdict_for_price(a, price_eur, deal)
+    return margin, pct, verdict.value
 
 
 def format_drop(a: Analysis, old_price_eur: float, new_price_eur: float) -> str:

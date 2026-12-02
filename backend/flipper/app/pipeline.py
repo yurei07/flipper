@@ -27,8 +27,8 @@ log = logging.getLogger(__name__)
 # Уникальные маркеры того, что взять ТОЧНО нельзя (кража/вода/битая плата)
 _HARD_FLAG_TERMS = (
     "iclocked", "icl", "frp", "аккаунт", "учетн", "крад",
-    "wasserschaden", "вод", "залит", "korrosion",
-    "platine gebrochen", "тресну", "плат" " слома",
+    "wasserschaden", "вод", "залит", "korrosion", "платаслома",
+    "platinegebrochen", "треснут", "корроз",
 )
 
 
@@ -37,10 +37,11 @@ def _hard_flags_hit(res: AnalysisResult) -> list[str]:
     hits: list[str] = []
     if res.fault and (res.fault.water_damage or res.fault.locked):
         hits.append("water/locked в fault")
-    text = " ".join(res.flag_reasons_ru).lower()
-    text = "".join(text.split())  # убираем пробелы для надёжного поиска
+    raw = " ".join(res.flag_reasons_ru).lower()
+    compact = "".join(raw.split())
     for term in _HARD_FLAG_TERMS:
-        if term in text:
+        norm = "".join(term.lower().split())
+        if norm and (norm in compact or term.lower() in raw):
             hits.append(term)
     return hits
 
@@ -128,12 +129,12 @@ def recompute_verdict(
         cost = deal.logistics_eur
         margin_eur = market - price_ask - cost
         take_eur, take_pct = deal.min_margin_eur_resale, deal.min_margin_pct_resale
-        maybe_eur = 25.0
+        maybe_eur = deal.maybe_margin_eur_resale
     else:
         cost = res.repairability.parts_cost_eur if res.repairability else 0.0
         margin_eur = market - price_ask - cost
         take_eur, take_pct = deal.min_margin_eur, deal.min_margin_pct
-        maybe_eur = 15.0
+        maybe_eur = deal.maybe_margin_eur_repair
 
     # Правило ликвидности: у ходовых ниш (GPU/CPU/ноутбуки/консоли/Apple) оборот
     # важнее жирной маржи — порог TAKE ниже. У неликвида/стаарья — выше, чтобы не
@@ -156,6 +157,33 @@ def recompute_verdict(
     else:
         verdict = Verdict.SKIP
     return margin_eur, margin_pct, verdict
+
+
+def verdict_for_price(
+    analysis: Analysis,
+    price_eur: float,
+    deal: DealConfig,
+) -> tuple[float, float, Verdict]:
+    """Пересчёт маржи/вердикта по новой цене без LLM (price-drop и т.п.)."""
+    res = AnalysisResult.model_validate(
+        {
+            "flip_type": analysis.flip_type or "repair",
+            "device": analysis.device_json or {"type": "unknown"},
+            "fault": analysis.fault_json,
+            "repairability": analysis.repairability_json,
+            "deal": {
+                "price_ask_eur": price_eur,
+                "market_working_eur": analysis.market_working_eur or 0.0,
+                "repair_cost_eur": analysis.parts_cost_eur or 0.0,
+                "margin_eur": 0.0,
+                "margin_pct": 0.0,
+                "verdict": "SKIP",
+                "confidence": analysis.confidence or 0.0,
+            },
+            "flag_reasons_ru": [],
+        }
+    )
+    return recompute_verdict(res, deal)
 
 
 # Аксессуар / «не устройство»: чехол, защитное стекло, кабель, док и т.п.
@@ -323,9 +351,15 @@ def run_on_listing(
         s.refresh(analysis)
         # Push после успешного сохранения (новый TAKE заслуживает пуш по §9)
         if notify:
-            maybe_notify(analysis, deal_cfg)       # FCM (если настроен)
-            notify_telegram(analysis, deal_cfg)    # Telegram (если настроен)
-            notify_push(analysis, deal_cfg)        # Web Push PWA (подписки)
+            notified = False
+            notified = maybe_notify(analysis, deal_cfg) or notified   # FCM
+            notified = notify_telegram(analysis, deal_cfg) or notified
+            notified = notify_push(analysis, deal_cfg) > 0 or notified
+            if notified:
+                row = s.get(Listing, listing.ad_id)
+                if row is not None:
+                    row.last_notified_price_cents = row.price_cents
+                    s.commit()
         return analysis
 
 
@@ -361,7 +395,7 @@ def prune_stale_maybes(days: float, limit: int = 2) -> int:
     return 0
 
 
-def _pending_for_source(s, analyzed_ids: set, source: str, take: int) -> list[Listing]:
+def _pending_for_source(s, source: str, take: int) -> list[Listing]:
     """Самые СТАРЫЕ лоты источника без анализа (по справедливости между каналами)."""
     return list(
         s.execute(
@@ -369,8 +403,8 @@ def _pending_for_source(s, analyzed_ids: set, source: str, take: int) -> list[Li
             .where(
                 Listing.status == "active",
                 Listing.source == source,
-                ~Listing.ad_id.in_(analyzed_ids),
                 Listing.description != "",
+                ~select(Analysis.id).where(Analysis.listing_id == Listing.ad_id).exists(),
             )
             .order_by(Listing.first_seen_at.asc())
             .limit(take)
@@ -378,26 +412,31 @@ def _pending_for_source(s, analyzed_ids: set, source: str, take: int) -> list[Li
     )
 
 
-def _pending_split(s, analyzed_ids: set, limit: int, order_sources: list[str]) -> list[Listing]:
+def _pending_split(s, limit_or_ids=None, order_sources_or_limit=None, maybe_sources=None, limit=None, order_sources=None) -> list[Listing]:
     """Справедливый отбор: limit слотов чередуем по источникам с очередью.
 
-    Раньше выборка шла «свежие первыми» по всем источникам сразу, и Vinted
-    (сканируется после Kleinanzeigen в цикле) забирал почти все слоты — у KK
-    анализ голодал, уведомлений от него не было. Теперь слоты делятся поровну.
+    Совместимость: старый вызов (s, analyzed_ids, limit, order_sources).
     """
-    pools = {
-        src: _pending_for_source(s, analyzed_ids, src, limit) for src in order_sources
-    }
+    if limit is not None and order_sources is not None:
+        lim = int(limit)
+        sources = list(order_sources)
+    elif maybe_sources is None:
+        lim = int(limit_or_ids)
+        sources = list(order_sources_or_limit)
+    else:
+        lim = int(order_sources_or_limit)
+        sources = list(maybe_sources)
+    pools = {src: _pending_for_source(s, src, take=lim) for src in sources}
     out: list[Listing] = []
-    while len(out) < limit:
+    while len(out) < lim:
         before = len(out)
-        for src in order_sources:
-            if len(out) >= limit:
+        for src in sources:
+            if len(out) >= lim:
                 break
             if pools[src]:
                 out.append(pools[src].pop(0))
         if len(out) == before:
-            break  # во всех пулах пусто
+            break
     return out
 
 
@@ -422,9 +461,6 @@ def analyze_pending(
     deadline = (time.monotonic() + max_seconds) if max_seconds else None
 
     with get_session() as s:
-        analyzed_ids = set(
-            s.execute(select(Analysis.listing_id)).scalars().all()
-        )
         # Ротация первого источника каждый цикл (период ~ poll_interval):
         # оба канала гарантированно получают слоты, ни один не голодает.
         flip = int(time.time() // 900) % 2
@@ -433,7 +469,7 @@ def analyze_pending(
             if flip == 0
             else [SOURCE_VINTED, "kleinanzeigen"]
         )
-        pending = _pending_split(s, analyzed_ids, limit, order)
+        pending = _pending_split(s, limit, order)
 
     results = []
     for listing in pending:

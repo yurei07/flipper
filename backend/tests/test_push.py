@@ -70,7 +70,9 @@ def test_subscribe_unsubscribe_circles():
     from flipper.app.api.routes import make_app
 
     cfg = load_config()
-    client = TestClient(make_app())
+    cfg.db.url = "sqlite:///:memory:"
+    init_db(cfg.db.url)
+    client = TestClient(make_app(config=cfg))
     key = {"Authorization": f"Bearer {cfg.api.api_key}"}
     body = {
         "endpoint": "https://push.example/1",
@@ -97,7 +99,10 @@ def test_push_keys_endpoint_auth_required():
 
     from flipper.app.api.routes import make_app
 
-    client = TestClient(make_app())
+    cfg = load_config()
+    cfg.db.url = "sqlite:///:memory:"
+    init_db(cfg.db.url)
+    client = TestClient(make_app(config=cfg))
     assert client.get("/api/v1/push/keys").status_code == 401
 
 

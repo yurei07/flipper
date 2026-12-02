@@ -88,6 +88,10 @@ def send_push(
                 log.info("push-подписка устарела, удалена: %s", sub.endpoint)
             else:
                 log.warning("push не доставлен: %s", e)
+    try:
+        s.commit()
+    except Exception:
+        log.exception("не смог сохранить состояние push-подпис���к")
     return sent
 
 

@@ -23,9 +23,11 @@ def _now_utc() -> datetime:
 
 def _ensure_db() -> None:
     """Гарантируем инициализированную БД (settings-таблица)."""
-    from flipper.app.db import init_db
+    from flipper.app.db import _SessionLocal, init_db
     from flipper.config import load_config
 
+    if _SessionLocal is not None:
+        return
     try:
         init_db(load_config().db.url)
     except Exception:

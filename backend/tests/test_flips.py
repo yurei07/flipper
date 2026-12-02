@@ -20,9 +20,13 @@ def _db():
 
 @pytest.fixture
 def api(_db):
-    from flipper.app.main import app
+    from flipper.app.api.routes import make_app
+    from flipper.config import load_config
 
-    init_db("sqlite:///:memory:")
+    cfg = load_config()
+    cfg.db.url = "sqlite:///:memory:"
+    init_db(cfg.db.url)
+    app = make_app(config=cfg)
     return TestClient(app)
 
 

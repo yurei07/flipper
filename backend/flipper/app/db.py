@@ -1,6 +1,10 @@
 """Движок БД, сессии и инициализация схемы."""
 from __future__ import annotations
 
+from collections.abc import Generator
+
+from pathlib import Path
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -8,6 +12,7 @@ from flipper.app.models import Base
 
 # Ленивый singleton — engine создаётся при первом обращении (по конфигу)
 _engine = None
+_db_url: str | None = None
 _SessionLocal: sessionmaker[Session] | None = None
 
 
@@ -43,7 +48,11 @@ def _migrate_sqlite(engine) -> None:
 
 def init_db(url: str) -> None:
     """Создаёт engine и таблицы (для старта без alembic — достаточно)."""
-    global _engine, _SessionLocal
+    global _engine, _db_url, _SessionLocal
+    if _SessionLocal is not None and _db_url == url and url != "sqlite:///:memory:":
+        return
+    if _engine is not None:
+        _engine.dispose()
     kwargs = (
         {"connect_args": {"check_same_thread": False}}
         if url.startswith("sqlite")
@@ -56,15 +65,52 @@ def init_db(url: str) -> None:
 
         kwargs["poolclass"] = StaticPool
         kwargs.setdefault("connect_args", {})["check_same_thread"] = False
+    if url.startswith("sqlite:///") and url != "sqlite:///:memory:":
+        db_path = url.removeprefix("sqlite:///")
+        if db_path.startswith("/"):
+            try:
+                Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
     _engine = create_engine(url, **kwargs)
     Base.metadata.create_all(_engine)
     if url.startswith("sqlite"):
         _migrate_sqlite(_engine)
-    _SessionLocal = sessionmaker(bind=_engine, autoflush=False)
+    _db_url = url
+    _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
 
 
-def get_session() -> Session:
-    """Короткоживущая сессия для одного запроса."""
+class _SessionCM:
+    """Контекст-менеджер сессии; закрывает её по выходу."""
+
+    def __init__(self) -> None:
+        if _SessionLocal is None:
+            raise RuntimeError("init_db() не вызывался")
+        self.session = _SessionLocal()
+
+    def __enter__(self) -> Session:
+        return self.session
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if exc_type is not None:
+            self.session.rollback()
+        self.session.close()
+
+
+def get_session() -> _SessionCM:
+    """Короткоживущая сессия для скриптов/фоновых задач."""
+    return _SessionCM()
+
+
+def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency: выдаёт сессию и гарантированно закрывает её."""
     if _SessionLocal is None:
         raise RuntimeError("init_db() не вызывался")
-    return _SessionLocal()
+    session = _SessionLocal()
+    try:
+        yield session
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
