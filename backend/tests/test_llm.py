@@ -1,37 +1,34 @@
 """Тесты LLM-слоя: фабрика провайдера и OpenAI-совместимый клиент."""
 from __future__ import annotations
 
-from flipper.app.analyzer.factory import FallbackProvider, make_provider
-from flipper.app.analyzer.ollama import OllamaProvider
+import pytest
+
+from flipper.app.analyzer.factory import make_provider
 from flipper.app.analyzer.openai_compat import OpenAICompatProvider
 from flipper.config import AnalyzerConfig
 
 
-def test_factory_local_returns_ollama():
-    p = make_provider(AnalyzerConfig(provider="local", model="qwen3:8b"))
-    assert isinstance(p, OllamaProvider)
-    assert p.model == "qwen3:8b"
+def test_factory_local_disabled():
+    with pytest.raises(RuntimeError, match="Локальный LLM отключен"):
+        make_provider(AnalyzerConfig(provider="local", model="qwen3:8b"))
 
 
-def test_factory_without_key_falls_back_local(monkeypatch):
+def test_factory_requires_api_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("FLIPPER_LLM_API_KEY", raising=False)
-    cfg = AnalyzerConfig(provider="groq", model="llama-3.3-70b-versatile",
-                         local_model="qwen3:8b")
-    p = make_provider(cfg)
-    assert isinstance(p, OllamaProvider)  # нет ключа -> локально
-    assert p.model == "qwen3:8b"
+    cfg = AnalyzerConfig(provider="gemini", model="gemini-2.5-flash", api_key="")
+    with pytest.raises(RuntimeError, match="не сконфигурирован"):
+        make_provider(cfg)
 
 
-def test_factory_with_key_wraps_fallback(monkeypatch, tmp_path):
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    monkeypatch.delenv("FLIPPER_LLM_API_KEY", raising=False)
-    cfg = AnalyzerConfig(provider="groq", model="llama-3.3-70b-versatile",
-                         api_key="test-key", local_model="qwen3:8b")
+def test_factory_gemini_uses_openai_compat(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    cfg = AnalyzerConfig(provider="gemini", model="gemini-2.5-flash", api_key_env="GEMINI_API_KEY")
     p = make_provider(cfg)
-    assert isinstance(p, FallbackProvider)
-    assert isinstance(p.primary, OpenAICompatProvider)
-    assert p.model == "llama-3.3-70b-versatile"
+    assert isinstance(p, OpenAICompatProvider)
+    assert p.model == "gemini-2.5-flash"
+    assert p.base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
 
 
 def test_openai_compat_parses_content(monkeypatch):
@@ -74,4 +71,3 @@ def test_retry_after_parsing():
     assert _retry_after_seconds("1m") == 60.0
     assert _retry_after_seconds(None) == 5.0
     assert _retry_after_seconds("garbage") == 5.0
-

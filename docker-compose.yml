@@ -10,29 +10,10 @@ services:
     env_file:
       - path: .env
         required: false
-    # host-сеть: скрейпер выходит с домашнего IP (§2.4) и видит Ollama на localhost:11434.
+    # host-сеть: скрейпер выходит с домашнего IP (§2.4).
     # Порты в этом режиме не пробрасываются — backend слушает 8000 на хосте напрямую.
     network_mode: host
     restart: unless-stopped
     command: sh -c "uvicorn flipper.app.main:app --host 0.0.0.0 --port 8000"
 
-  # Ollama живёт отдельно на хосте (родным инсталлятором), не в compose
-
-  # Один из вариантов — ollama в контейнере (выключен по умолчанию,
-  # чтобы не дублировать основной ПК; раскомментируй при необходимости)
-  # ollama:
-  #   image: ollama/ollama:latest
-  #   container_name: ollama
-  #   networks: [shared]
-  #   volumes:
-  #     - ollama_data:/root/.ollama
-  #   restart: unless-stopped
-  #   deploy:
-  #     resources:
-  #       reservations:
-  #         devices:
-  #           - driver: nvidia
-  #             count: all
-  #             capabilities: [gpu]
-  # volumes:
-  #   ollama_data:
+  # Локальный Ollama не используется: анализ выполняет Gemini/основной LLM API.

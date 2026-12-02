@@ -2,7 +2,7 @@
 
 A personal deal scanner. Every 15 minutes it walks a set of searches on
 Kleinanzeigen (Flensburg area) and Vinted (Germany, shipped), runs new listings
-through an LLM (Gemini 2.5 Flash with vision, local Ollama as fallback), prices
+through an LLM (Gemini 2.5 Flash with vision), prices
 them against working analogues, and assigns a verdict of TAKE / MAYBE / SKIP.
 Everything lands in SQLite and is served over a REST API to a web app
 (PWA and Android APK). TAKE listings trigger notifications: Telegram, native
@@ -59,7 +59,7 @@ cp ../.env.example ../.env
 ```
 
 Requires Python 3.12+, an LLM provider key (Gemini free tier is enough),
-optionally Ollama with `qwen3:8b` as fallback, Node for frontend builds.
+ Node for frontend builds.
 
 ## Config
 
@@ -73,7 +73,7 @@ Main settings live in `backend/config.yaml`:
 - `analyzer` — provider (`gemini` by default; also `groq`, `openai`,
   `openrouter`, `cerebras`, `together`, `local`), model, `vision` (photos),
   `max_tokens`, `fallback_local` (on cloud rate limits the listing just waits
-  for the next cycle — no fallback to the local model).
+  for the next cycle — no fallback to local model).
 - `deal` — TAKE/MAYBE margin thresholds for repair and resale, `market_factor`,
   liquidity rule.
 - `api`, `db`, `notify` — API key, DB path, notification channels.

@@ -1,4 +1,4 @@
-"""Интерфейс провайдера LLM. Реализации: ollama.py (+ потом groq.py/deepseek.py)."""
+"""Интерфейс провайдера LLM. Реализации: openai_compat.py."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

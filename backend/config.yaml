@@ -483,20 +483,18 @@ vinted:
 
 # ===== Анализатор (LLM) =====
 analyzer:
-  provider: gemini           # local | groq | gemini | openai | openrouter | cerebras | together
+  provider: gemini           # gemini | groq | openai | openrouter | cerebras | together
   model: "gemini-2.5-flash"
   base_url: ""               # берётся из пресета провайдера
   api_key: ""                # лучше через .env: GEMINI_API_KEY или FLIPPER_LLM_API_KEY
   api_key_env: "GEMINI_API_KEY"
-  fallback_local: true       # API упал/лимит -> считаем локальной моделью
-  local_model: "qwen3:8b"    # локальный фолбэк (можно qwen3:14b)
+  fallback_local: false      # локальный LLM отключен: работает только Gemini/основной провайдер
   max_tokens: 3000           # gemini-2.5-flash: reasoning + JSON + фото
   vision: true               # слать фото (gemini/openai умеют смотреть картинки)
   temperature: 0.1
   timeout_sec: 90
   retries: 3
   min_confidence: 0.7
-  ollama_base_url: "http://localhost:11434"
 
 # ===== Условия сделки =====
 deal:

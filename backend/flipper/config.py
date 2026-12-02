@@ -72,21 +72,21 @@ class VintedConfig:
 
 @dataclass
 class AnalyzerConfig:
-    provider: str = "local"          # local | groq | openrouter | cerebras | together
-    model: str = "qwen3:8b"
+    provider: str = "gemini"         # gemini | groq | openai | openrouter | cerebras | together
+    model: str = "gemini-2.5-flash"
     temperature: float = 0.1
-    timeout_sec: int = 120
-    retries: int = 2
+    timeout_sec: int = 90
+    retries: int = 3
     min_confidence: float = 0.7
-    ollama_base_url: str = "http://localhost:11434"
-    # OpenAI-совместимый API (Groq/OpenRouter/Cerebras/Together…)
+    # OpenAI-совместимый API
     base_url: str = ""
-    api_key: str = ""                # лучше через env FLIPPER_LLM_API_KEY
-    api_key_env: str = ""            # напр. "GROQ_API_KEY"
-    fallback_local: bool = True      # при сбое API — падать на локальную модель
-    local_model: str = "qwen3:8b"
-    max_tokens: int = 2000           # потолок ответа модели
-    vision: bool = False             # слать фото в модель (нужен vision-провайдер)
+    api_key: str = ""                # лучше через env GEMINI_API_KEY / FLIPPER_LLM_API_KEY
+    api_key_env: str = "GEMINI_API_KEY"
+    fallback_local: bool = False     # legacy, игнорируется: используется только основной провайдер
+    local_model: str = ""            # legacy, не используется
+    ollama_base_url: str = "http://localhost:11434"  # legacy, не используется
+    max_tokens: int = 3000           # потолок ответа модели
+    vision: bool = True              # слать фото в модель (нужен vision-провайдер)
 
 
 @dataclass
@@ -205,20 +205,20 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
             ],
         ),
         analyzer=AnalyzerConfig(
-            provider=ana.get("provider", "local"),
-            model=ana.get("model", "qwen3:8b"),
+            provider=ana.get("provider", "gemini"),
+            model=ana.get("model", "gemini-2.5-flash"),
             temperature=ana.get("temperature", 0.1),
-            timeout_sec=ana.get("timeout_sec", 120),
-            retries=ana.get("retries", 2),
+            timeout_sec=ana.get("timeout_sec", 90),
+            retries=ana.get("retries", 3),
             min_confidence=ana.get("min_confidence", 0.7),
-            ollama_base_url=ana.get("ollama_base_url", "http://localhost:11434"),
             base_url=os.getenv("FLIPPER_LLM_BASE_URL", ana.get("base_url", "")),
             api_key=os.getenv("FLIPPER_LLM_API_KEY", ana.get("api_key", "")),
-            api_key_env=ana.get("api_key_env", ""),
-            fallback_local=ana.get("fallback_local", True),
-            local_model=ana.get("local_model", "qwen3:8b"),
-            max_tokens=ana.get("max_tokens", 2000),
-            vision=ana.get("vision", False),
+            api_key_env=ana.get("api_key_env", "GEMINI_API_KEY"),
+            fallback_local=False,
+            local_model="",
+            ollama_base_url=ana.get("ollama_base_url", "http://localhost:11434"),
+            max_tokens=ana.get("max_tokens", 3000),
+            vision=ana.get("vision", True),
         ),
         deal=DealConfig(
             min_margin_eur=dl.get("min_margin_eur", 40),
